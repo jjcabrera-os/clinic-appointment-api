@@ -14,7 +14,7 @@ security = HTTPBearer()
 appointments = {}
 next_id = 1
 
-# CHALLENGE 1: Fake User Database holding multiple accounts
+
 USERS_DB = {
     "admin": {
         "password": "clinic123",
@@ -31,7 +31,6 @@ USERS_DB = {
 def verify_token(credentials: HTTPAuthorizationCredentials = Depends(security)):
     token = credentials.credentials
     
-    # Loop through our database to see if the token belongs to anyone
     for username, user_data in USERS_DB.items():
         if compare_digest(token, user_data["token"]):
             return {
@@ -39,7 +38,6 @@ def verify_token(credentials: HTTPAuthorizationCredentials = Depends(security)):
                 "role": user_data["role"]
             }
             
-    # If no match is found after checking everyone:
     raise HTTPException(
         status_code=status.HTTP_401_UNAUTHORIZED,
         detail="Invalid or expired token"
@@ -56,17 +54,14 @@ def read_root():
 
 @app.post("/login", response_model=TokenResponse)
 def login(login_data: LoginRequest):
-    # Grab the user from the database
     user = USERS_DB.get(login_data.username)
     
-    # Check if user doesn't exist OR if password doesn't match
     if not user or not compare_digest(login_data.password, user["password"]):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid username or password"
         )
         
-    # CHALLENGE 2: Return the role along with the token
     return {
         "access_token": user["token"],
         "token_type": "bearer",
