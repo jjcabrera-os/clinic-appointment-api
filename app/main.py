@@ -14,21 +14,36 @@ security = HTTPBearer()
 appointments = {}
 next_id = 1
 
-VALID_USERNAME = "admin"
-VALID_PASSWORD = "clinic123"
-VALID_TOKEN = "clinic-secret-token"
+# CHALLENGE 1: Fake User Database holding multiple accounts
+USERS_DB = {
+    "admin": {
+        "password": "clinic123",
+        "token": "clinic-secret-token",
+        "role": "clinic_staff"
+    },
+    "staff": {
+        "password": "staff123",
+        "token": "staff-secret-token",
+        "role": "clinic_assistant"
+    }
+}
 
 def verify_token(credentials: HTTPAuthorizationCredentials = Depends(security)):
     token = credentials.credentials
-    if not compare_digest(token, VALID_TOKEN):
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid or expired token"
-        )
-    return {
-        "username": VALID_USERNAME,
-        "role": "clinic_staff"
-    }
+    
+    # Loop through our database to see if the token belongs to anyone
+    for username, user_data in USERS_DB.items():
+        if compare_digest(token, user_data["token"]):
+            return {
+                "username": username,
+                "role": user_data["role"]
+            }
+            
+    # If no match is found after checking everyone:
+    raise HTTPException(
+        status_code=status.HTTP_401_UNAUTHORIZED,
+        detail="Invalid or expired token"
+    )
 
 @app.get("/")
 def read_root():
@@ -41,17 +56,21 @@ def read_root():
 
 @app.post("/login", response_model=TokenResponse)
 def login(login_data: LoginRequest):
-    username_is_valid = compare_digest(login_data.username, VALID_USERNAME)
-    password_is_valid = compare_digest(login_data.password, VALID_PASSWORD)
-
-    if not username_is_valid or not password_is_valid:
+    # Grab the user from the database
+    user = USERS_DB.get(login_data.username)
+    
+    # Check if user doesn't exist OR if password doesn't match
+    if not user or not compare_digest(login_data.password, user["password"]):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid username or password"
         )
+        
+    # CHALLENGE 2: Return the role along with the token
     return {
-        "access_token": VALID_TOKEN,
-        "token_type": "bearer"
+        "access_token": user["token"],
+        "token_type": "bearer",
+        "role": user["role"]
     }
 
 @app.get("/me")
@@ -117,6 +136,13 @@ def update_appointment(appointment_id: int, appointment_update: AppointmentUpdat
 
 @app.delete("/appointments/{appointment_id}")
 def cancel_appointment(appointment_id: int, current_user: dict = Depends(verify_token)):
+    # CHALLENGE 3: Protect cancellation for Admin only
+    if current_user["role"] != "clinic_staff":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only clinic staff may cancel appointments."
+        )
+
     if appointment_id not in appointments:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
